@@ -28,7 +28,7 @@ session_start();
 require_once '/var/www/compte/config/database.php';
 require_once '/var/www/compte/config/services.php';
 
-const API_METEO_URL = "../../api/v1/meteo.php";
+const API_METEO_URL = "../api/meteo.php";
 
 // Vérification de la connexion
 if (!isset($_SESSION['utilisateur_id'])) {
