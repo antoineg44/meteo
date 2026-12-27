@@ -793,7 +793,6 @@ $pays = $lieu
 	<script>
 		const csrfToken = <?= json_encode($csrfToken) ?>;
 		const API_METEO_URL = "../api/meteo.php";
-		const API_KEY = "meteo_6b715364add7f920fc4e1a07052ff214291e6070d0cd73252ee26382eb750c6b";
 
 		let latitude = <?= json_encode($latitude) ?>;
 		let longitude = <?= json_encode($longitude) ?>;
@@ -1248,7 +1247,6 @@ async function chargerDonneesAPI() {
             method: "GET",
             credentials: "same-origin",
             headers: {
-				"Authorization": "Bearer " + API_KEY,
                 "Accept": "application/json"
             },
             cache: "no-store"

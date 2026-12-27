@@ -1,12 +1,20 @@
 <?php
 
-declare(strict_types=1);
+declare(strict_types=1); // ======================================== // CONFIGURATION // ======================================== 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Pragma: no-cache');
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
-ini_set('log_errors', '1'); // ======================================== // CONFIGURATION // ======================================== 
+ini_set('log_errors', '1');
 require_once __DIR__ . '/../../lib/database.php';
+$isHttps = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+const SESSION_DUREE = 60 * 60 * 24 * 2;
+ini_set('session.gc_maxlifetime', (string) SESSION_DUREE);
+session_set_cookie_params(['lifetime' => SESSION_DUREE, 'path' => '/', 'secure' => $isHttps, 'httponly' => true, 'samesite' => 'Lax']);
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
 require_once '/var/www/compte/config/database.php';
 require_once '/var/www/compte/config/services.php'; // ======================================== // RÉPONSE JSON // ======================================== 
 function reponse(int $code, array $donnees): never
@@ -18,14 +26,14 @@ function reponse(int $code, array $donnees): never
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     header('Allow: GET');
     reponse(405, ['success' => false, 'message' => 'Méthode non autorisée.']);
-} // ======================================== // RÉCUPÉRATION DE LA CLÉ API // ======================================== 
-$headers = function_exists('getallheaders') ? getallheaders() : [];
-$authorization = $headers['Authorization'] ?? $headers['authorization'] ?? $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-if (!preg_match('/^Bearer\s+([a-zA-Z0-9_-]+)$/', $authorization, $matches)) {
-    reponse(401, ['success' => false, 'message' => 'Clé API manquante ou invalide.']);
+} // ======================================== // VÉRIFICATION SESSION // ======================================== 
+if (!isset($_SESSION['utilisateur_id'])) {
+    reponse(401, ['success' => false, 'message' => 'Connexion requise.']);
 }
-$cleApi = $matches[1];
-$cleHash = hash('sha256', $cleApi); // ======================================== // FONCTION DE RÉCUPÉRATION API EXTERNE // ======================================== 
+$utilisateurId = (int) $_SESSION['utilisateur_id'];
+if ($utilisateurId <= 0) {
+    reponse(401, ['success' => false, 'message' => 'Session utilisateur invalide.']);
+} // ======================================== // FONCTION API EXTERNE // ======================================== 
 function recupererApi(string $url): array
 {
     $curl = curl_init($url);
@@ -47,32 +55,27 @@ function recupererApi(string $url): array
     }
     return $donnees;
 } // ======================================== // TRAITEMENT PRINCIPAL // ======================================== 
-try { // Connexion à la base météo $pdoMeteo = databaseConnexion(); // ==================================== // VALIDATION DE LA CLÉ API // ==================================== 
-    $stmt = $pdoMeteo->prepare(" SELECT id, utilisateur_id, nom FROM api_keys WHERE cle_hash = :cle_hash AND active = 1 LIMIT 1 ");
-    $stmt->execute([':cle_hash' => $cleHash]);
-    $api = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$api) {
-        reponse(401, ['success' => false, 'message' => 'Clé API invalide ou désactivée.']);
-    }
-    $utilisateurId = (int) $api['utilisateur_id']; // ==================================== // VÉRIFICATION DES AUTORISATIONS // ==================================== 
+try { // ==================================== // VÉRIFICATION DES AUTORISATIONS // ==================================== 
     $autorise = utilisateurAAccesService($pdo, $utilisateurId, 'meteo');
     if (!$autorise) {
         reponse(403, ['success' => false, 'message' => 'Accès au service météo non autorisé.']);
-    } // ==================================== // DERNIÈRE UTILISATION DE LA CLÉ // ==================================== 
-    $stmt = $pdoMeteo->prepare(" UPDATE api_keys SET derniere_utilisation = NOW() WHERE id = :id ");
-    $stmt->execute([':id' => $api['id']]); // ==================================== // RÉCUPÉRATION DU LIEU UTILISATEUR // ==================================== 
+    } // ==================================== // CONNEXION BASE MÉTÉO // ==================================== 
+    $pdoMeteo = databaseConnexion(); // ==================================== // RÉCUPÉRATION DU LIEU // ==================================== 
     $stmt = $pdoMeteo->prepare(" SELECT ville, pays, latitude, longitude FROM preferences WHERE utilisateur_id = :utilisateur_id LIMIT 1 ");
     $stmt->execute([':utilisateur_id' => $utilisateurId]);
     $lieu = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$lieu) {
         reponse(404, ['success' => false, 'message' => 'Aucun lieu météo enregistré.']);
-    } // ==================================== // VALIDATION DES COORDONNÉES // ==================================== 
+    } // ==================================== // VALIDATION COORDONNÉES // ==================================== 
+    if (!is_numeric($lieu['latitude']) || !is_numeric($lieu['longitude'])) {
+        reponse(500, ['success' => false, 'message' => 'Coordonnées géographiques invalides.']);
+    }
     $latitude = (float) $lieu['latitude'];
     $longitude = (float) $lieu['longitude'];
     if (!is_finite($latitude) || !is_finite($longitude) || $latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180) {
         reponse(500, ['success' => false, 'message' => 'Coordonnées géographiques invalides.']);
     } // ==================================== // COORDONNÉES COMMUNES // ==================================== 
-    $coordonnees = '?latitude=' . rawurlencode((string) $latitude) . '&longitude=' . rawurlencode((string) $longitude); // ==================================== // API MÉTÉO // ==================================== 
+    $coordonnees = '?latitude=' . rawurlencode((string) $latitude) . '&longitude=' . rawurlencode((string) $longitude); // ==================================== // API MÉTÉO OPEN-METEO // ==================================== 
     $urlMeteo = 'https://api.open-meteo.com/v1/forecast' . $coordonnees . '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m' . '&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m' . '&daily=weather_code,temperature_2m_max,temperature_2m_min' . '&timezone=auto' . '&forecast_days=7'; // ==================================== // API QUALITÉ DE L'AIR // ==================================== 
     $urlAir = 'https://air-quality-api.open-meteo.com/v1/air-quality' . $coordonnees . '&current=european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide' . '&timezone=auto'; // ==================================== // RÉCUPÉRATION DES DONNÉES // ==================================== 
     $meteo = recupererApi($urlMeteo);
@@ -83,7 +86,7 @@ try { // Connexion à la base météo $pdoMeteo = databaseConnexion(); // ======
     if (!isset($air['current'])) {
         throw new RuntimeException('Données de qualité de l\'air indisponibles.');
     } // ==================================== // RÉPONSE FINALE // ==================================== 
-    reponse(200, ['success' => true, 'api' => ['version' => '1.0', 'service' => 'Meteo Partitions'], 'utilisateur' => ['id' => $utilisateurId], 'lieu' => ['ville' => $lieu['ville'], 'pays' => $lieu['pays'], 'latitude' => $latitude, 'longitude' => $longitude], 'meteo' => $meteo, 'qualite_air' => $air, 'mise_a_jour' => date('c')]);
+    reponse(200, ['success' => true, 'api' => ['version' => '2.0', 'service' => 'Meteo Partitions'], 'lieu' => ['ville' => $lieu['ville'], 'pays' => $lieu['pays'], 'latitude' => $latitude, 'longitude' => $longitude], 'meteo' => $meteo, 'qualite_air' => $air, 'mise_a_jour' => date('c')]);
 } catch (Throwable $exception) {
     error_log('Erreur API météo : ' . $exception->getMessage());
     reponse(502, ['success' => false, 'message' => 'Impossible de récupérer les données météo.']);
