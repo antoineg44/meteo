@@ -1,6 +1,8 @@
 CREATE DATABASE meteo;
 
-CREATE TABLE meteo_preferences (
+Use meteo;
+
+CREATE TABLE preferences (
     utilisateur_id INT NOT NULL PRIMARY KEY,
     ville VARCHAR(150) NOT NULL,
     pays VARCHAR(100) DEFAULT NULL,
