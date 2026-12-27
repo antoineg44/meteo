@@ -1,51 +1,343 @@
 <?php
-// index.php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../lib/database.php';
+
+$isHttps = isset($_SERVER['HTTPS'])
+    && $_SERVER['HTTPS'] !== 'off';
+
+const SESSION_DUREE = 60 * 60 * 24 * 2;
+
+ini_set('session.gc_maxlifetime', (string) SESSION_DUREE);
+
+session_set_cookie_params([
+    'lifetime' => SESSION_DUREE,
+    'path' => '/',
+    'secure' => $isHttps,
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+
+session_start();
+
+require_once '/var/www/compte/config/database.php';
+require_once '/var/www/compte/config/services.php';
+
+// Vérification de la connexion
+if (!isset($_SESSION['utilisateur_id'])) {
+    http_response_code(401);
+    exit('Connexion requise.');
+}
+
+$utilisateurId = (int) $_SESSION['utilisateur_id'];
+
+// Vérification des autorisations
+try {
+    $autorise = utilisateurAAccesService(
+        $pdo,
+        $utilisateurId,
+        'meteo'
+    );
+} catch (Throwable $exception) {
+
+    error_log(
+        'Erreur autorisation météo : '
+        . $exception->getMessage()
+    );
+
+    http_response_code(500);
+    exit('Erreur de vérification des autorisations.');
+}
+
+if (!$autorise) {
+    http_response_code(403);
+    exit('Accès non autorisé.');
+}
+
+// Protection CSRF
+$csrfToken = $_SESSION['csrf_token'] ?? '';
+
+if (!is_string($csrfToken) || $csrfToken === '') {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    $csrfToken = $_SESSION['csrf_token'];
+}
+
+// Fonction d'échappement HTML
+function e(string $valeur): string
+{
+    return htmlspecialchars(
+        $valeur,
+        ENT_QUOTES,
+        'UTF-8'
+    );
+}
+
+// Enregistrement du lieu
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+    header('Content-Type: application/json; charset=utf-8');
+
+    $token = $_POST['csrf_token'] ?? '';
+
+    if (
+        !is_string($token)
+        || !hash_equals($csrfToken, $token)
+    ) {
+        http_response_code(403);
+
+        echo json_encode([
+            'success' => false,
+            'message' => 'Jeton de sécurité invalide.'
+        ]);
+
+        exit;
+    }
+
+    $ville = trim((string) ($_POST['ville'] ?? ''));
+    $pays = trim((string) ($_POST['pays'] ?? ''));
+    $latitude = $_POST['latitude'] ?? '';
+    $longitude = $_POST['longitude'] ?? '';
+
+    if (
+        $ville === ''
+        || mb_strlen($ville) > 150
+        || mb_strlen($pays) > 100
+        || !is_numeric($latitude)
+        || !is_numeric($longitude)
+    ) {
+        http_response_code(400);
+
+        echo json_encode([
+            'success' => false,
+            'message' => 'Informations géographiques invalides.'
+        ]);
+
+        exit;
+    }
+
+    $latitude = (float) $latitude;
+    $longitude = (float) $longitude;
+
+    if (
+        !is_finite($latitude)
+        || !is_finite($longitude)
+        || $latitude < -90
+        || $latitude > 90
+        || $longitude < -180
+        || $longitude > 180
+    ) {
+        http_response_code(400);
+
+        echo json_encode([
+            'success' => false,
+            'message' => 'Coordonnées GPS invalides.'
+        ]);
+
+        exit;
+    }
+
+    try {
+
+        $sql = "
+            INSERT INTO meteo_preferences (
+                utilisateur_id,
+                ville,
+                pays,
+                latitude,
+                longitude
+            )
+            VALUES (
+                :utilisateur_id,
+                :ville,
+                :pays,
+                :latitude,
+                :longitude
+            )
+            ON DUPLICATE KEY UPDATE
+                ville = VALUES(ville),
+                pays = VALUES(pays),
+                latitude = VALUES(latitude),
+                longitude = VALUES(longitude)
+        ";
+		
+		$pdo = databaseConnexion();
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId,
+            ':ville' => $ville,
+            ':pays' => $pays !== '' ? $pays : null,
+            ':latitude' => $latitude,
+            ':longitude' => $longitude
+        ]);
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Votre lieu météo a été enregistré.'
+        ]);
+
+    } catch (Throwable $exception) {
+
+        error_log(
+            'Erreur enregistrement météo : '
+            . $exception->getMessage()
+        );
+
+        http_response_code(500);
+
+        echo json_encode([
+            'success' => false,
+            'message' => 'Impossible d\'enregistrer votre lieu.'
+        ]);
+    }
+
+    exit;
+}
+
+// Récupération du lieu enregistré
+$pdo = databaseConnexion();
+$stmt = $pdo->prepare("
+    SELECT
+        ville,
+        pays,
+        latitude,
+        longitude
+    FROM meteo_preferences
+    WHERE utilisateur_id = :utilisateur_id
+    LIMIT 1
+");
+
+$stmt->execute([
+    ':utilisateur_id' => $utilisateurId
+]);
+
+$lieu = $stmt->fetch(PDO::FETCH_ASSOC);
+
+$latitude = $lieu ? (float) $lieu['latitude'] : 47.2184;
+$longitude = $lieu ? (float) $lieu['longitude'] : -1.5536;
+
+$ville = $lieu
+    ? $lieu['ville']
+    : 'Nantes';
+
+$pays = $lieu
+    ? ($lieu['pays'] ?? '')
+    : 'France';
+
 ?>
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
+
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Météo en direct</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Météo</title>
 
 <style>
+
 * {
     box-sizing: border-box;
 }
 
 body {
     margin: 0;
-    font-family: Arial, sans-serif;
-    background: linear-gradient(135deg, #162b4e, #2875a8);
-    color: white;
-    min-height: 100vh;
-    padding: 30px 15px;
+    padding: 20px;
+    font-family: Arial, Helvetica, sans-serif;
+    background: #f3f5f9;
+    color: #172033;
 }
 
 .container {
-    max-width: 900px;
+    max-width: 1000px;
     margin: auto;
 }
 
 h1 {
-    text-align: center;
-    font-size: 32px;
-    margin-bottom: 10px;
+    margin-top: 0;
 }
 
-.subtitle {
-    text-align: center;
-    color: #d4e5f5;
-    margin-bottom: 30px;
+.selection {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding: 20px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 5px 20px rgba(0,0,0,.04);
+}
+
+.selection input {
+    flex: 1;
+    min-width: 180px;
+    padding: 12px;
+    border: 1px solid #d9deea;
+    border-radius: 7px;
+    font-size: 15px;
+}
+
+button {
+    padding: 12px 18px;
+    border: 0;
+    border-radius: 7px;
+    background: #2563eb;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #1d4ed8;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: wait;
+}
+
+.resultats {
+    width: 100%;
+    display: none;
+    margin-top: 10px;
+}
+
+.resultat {
+    width: 100%;
+    display: block;
+    padding: 12px;
+    margin-bottom: 5px;
+    background: #f3f5f9;
+    color: #172033;
+    text-align: left;
+    border: 1px solid #e5e7eb;
+}
+
+.resultat:hover {
+    background: #dbeafe;
+}
+
+.message {
+    width: 100%;
+    color: #64748b;
+    font-size: 14px;
+}
+
+.succes {
+    color: #15803d;
+}
+
+.erreur {
+    color: #dc2626;
 }
 
 .weather {
-    background: rgba(255,255,255,0.12);
-    border-radius: 20px;
-    padding: 30px;
+    padding: 30px 20px;
+    border-radius: 15px;
+    background: linear-gradient(135deg, #162b4e, #2875a8);
+    color: white;
     text-align: center;
-    backdrop-filter: blur(10px);
-    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
 }
 
 .city {
@@ -53,38 +345,39 @@ h1 {
     font-weight: bold;
 }
 
+.icon {
+    font-size: 65px;
+    margin-top: 15px;
+}
+
 .temperature {
-    font-size: 75px;
+    font-size: 70px;
     font-weight: bold;
-    margin: 15px 0;
+    margin: 10px 0;
 }
 
 .description {
-    font-size: 21px;
-}
-
-.icon {
-    font-size: 65px;
+    font-size: 20px;
 }
 
 .details {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 15px;
+    gap: 12px;
     margin-top: 30px;
 }
 
 .detail {
-    background: rgba(255,255,255,0.12);
     padding: 20px 10px;
-    border-radius: 12px;
+    border-radius: 10px;
+    background: rgba(255,255,255,.13);
 }
 
 .detail span {
     display: block;
-    font-size: 14px;
+    margin-bottom: 10px;
+    font-size: 13px;
     color: #d4e5f5;
-    margin-bottom: 8px;
 }
 
 .detail strong {
@@ -93,99 +386,102 @@ h1 {
 
 .forecast-title {
     margin-top: 35px;
-    font-size: 23px;
 }
 
 .forecast {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
     gap: 10px;
-    margin-top: 15px;
+    margin-top: 20px;
 }
 
 .day {
-    background: rgba(255,255,255,0.12);
     padding: 15px 5px;
-    border-radius: 12px;
-    text-align: center;
+    border-radius: 10px;
+    background: rgba(255,255,255,.13);
 }
 
 .day-icon {
-    font-size: 30px;
+    font-size: 28px;
     margin: 10px 0;
 }
 
 .day-name {
-    font-size: 13px;
+    font-size: 12px;
 }
 
 .day-temp {
     font-size: 14px;
-    margin-top: 8px;
+    line-height: 1.7;
 }
 
 .status {
-    text-align: center;
-    margin: 20px;
-    color: #d4e5f5;
-}
-
-button {
-    background: white;
-    color: #22527c;
-    border: none;
-    padding: 12px 20px;
-    border-radius: 8px;
-    cursor: pointer;
-    font-size: 15px;
     margin-top: 20px;
-}
-
-button:hover {
-    background: #dceeff;
+    font-size: 13px;
+    color: #d4e5f5;
 }
 
 footer {
+    margin-top: 20px;
     text-align: center;
-    margin-top: 30px;
     font-size: 12px;
-    color: #d4e5f5;
+    color: #64748b;
 }
 
 footer a {
-    color: white;
+    color: #2563eb;
 }
 
 @media(max-width: 650px) {
-    .details {
-        grid-template-columns: repeat(2, 1fr);
-    }
 
     .forecast {
         grid-template-columns: repeat(4, 1fr);
     }
 
-    .temperature {
-        font-size: 60px;
+    .details {
+        grid-template-columns: repeat(2, 1fr);
     }
 
-    .weather {
-        padding: 20px 12px;
+    .temperature {
+        font-size: 55px;
     }
+
 }
+
 </style>
+
 </head>
 
 <body>
 
 <div class="container">
 
-    <h1>🌤️ Météo en direct</h1>
-    <div class="subtitle">Consultez la météo et les prévisions</div>
+    <h1>🌤️ Météo</h1>
+
+    <div class="selection">
+
+        <input
+            type="text"
+            id="recherche"
+            placeholder="Rechercher une ville..."
+            autocomplete="off"
+        >
+
+        <button type="button" id="boutonRecherche">
+            Rechercher
+        </button>
+
+        <div class="resultats" id="resultats"></div>
+
+        <div class="message" id="message"></div>
+
+    </div>
 
     <div class="weather">
 
-        <div class="city" id="city">Recherche de votre position...</div>
+        <div class="city" id="city">
+            <?= e($ville) ?><?= $pays !== '' ? ', ' . e($pays) : '' ?>
+        </div>
 
         <div class="icon" id="icon">🌤️</div>
 
@@ -214,20 +510,18 @@ footer a {
 
         </div>
 
-        <h2 class="forecast-title">Prévisions sur 7 jours</h2>
+        <h2 class="forecast-title">
+            Prévisions sur 7 jours
+        </h2>
 
         <div class="forecast" id="forecast"></div>
-
-        <button onclick="getLocation()">
-            📍 Actualiser ma position
-        </button>
 
         <div class="status" id="status"></div>
 
     </div>
 
     <footer>
-        Données météo fournies gratuitement par
+        Données météorologiques fournies par
         <a href="https://open-meteo.com/" target="_blank">
             Open-Meteo
         </a>
@@ -236,6 +530,11 @@ footer a {
 </div>
 
 <script>
+
+const csrfToken = <?= json_encode($csrfToken) ?>;
+
+let latitude = <?= json_encode($latitude) ?>;
+let longitude = <?= json_encode($longitude) ?>;
 
 const weatherCodes = {
     0: ["Ciel dégagé", "☀️"],
@@ -265,59 +564,156 @@ function getWeatherInfo(code) {
     return weatherCodes[code] || ["Conditions inconnues", "🌤️"];
 }
 
-function getLocation() {
+// Recherche des villes
+async function rechercherVille() {
 
-    document.getElementById("status").textContent =
-        "Récupération de votre position...";
+    const recherche = document
+        .getElementById("recherche")
+        .value.trim();
 
-    if (navigator.geolocation) {
+    const resultats = document.getElementById("resultats");
+    const message = document.getElementById("message");
 
-        navigator.geolocation.getCurrentPosition(
+    resultats.innerHTML = "";
+    resultats.style.display = "none";
 
-            position => {
-                loadWeather(
-                    position.coords.latitude,
-                    position.coords.longitude
-                );
-            },
-
-            () => {
-                document.getElementById("status").textContent =
-                    "Position non disponible. Affichage de Nantes.";
-
-                loadWeather(47.2184, -1.5536);
-            },
-
-            { timeout: 10000 }
-        );
-
-    } else {
-        loadWeather(47.2184, -1.5536);
+    if (recherche.length < 2) {
+        message.textContent = "Saisissez au moins 2 caractères.";
+        return;
     }
-}
 
-async function loadWeather(latitude, longitude) {
+    message.textContent = "Recherche en cours...";
 
     try {
 
         const url =
-            `https://api.open-meteo.com/v1/forecast` +
-            `?latitude=${latitude}` +
-            `&longitude=${longitude}` +
-            `&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m` +
-            `&daily=weather_code,temperature_2m_max,temperature_2m_min` +
-            `&timezone=auto` +
-            `&forecast_days=7`;
+            "https://geocoding-api.open-meteo.com/v1/search" +
+            "?name=" + encodeURIComponent(recherche) +
+            "&count=10&language=fr&format=json";
 
         const response = await fetch(url);
 
         if (!response.ok) {
-            throw new Error("Erreur API météo");
+            throw new Error("Erreur de recherche.");
         }
 
         const data = await response.json();
 
-        // Météo actuelle
+        if (!data.results || data.results.length === 0) {
+            message.textContent = "Aucune ville trouvée.";
+            return;
+        }
+
+        message.textContent = "Sélectionnez votre ville :";
+
+        resultats.style.display = "block";
+
+        data.results.forEach(ville => {
+
+            const bouton = document.createElement("button");
+
+            bouton.type = "button";
+            bouton.className = "resultat";
+
+            bouton.textContent =
+                ville.name +
+                (ville.admin1 ? " (" + ville.admin1 + ")" : "") +
+                (ville.country ? " - " + ville.country : "");
+
+            bouton.addEventListener("click", () => {
+                enregistrerLieu(ville);
+            });
+
+            resultats.appendChild(bouton);
+
+        });
+
+    } catch (error) {
+
+        message.textContent = "Erreur lors de la recherche.";
+
+    }
+}
+
+// Enregistrement dans MySQL
+async function enregistrerLieu(ville) {
+
+    const message = document.getElementById("message");
+
+    message.textContent = "Enregistrement en cours...";
+
+    try {
+
+        const formulaire = new URLSearchParams();
+
+        formulaire.append("csrf_token", csrfToken);
+        formulaire.append("ville", ville.name);
+        formulaire.append("pays", ville.country || "");
+        formulaire.append("latitude", ville.latitude);
+        formulaire.append("longitude", ville.longitude);
+
+        const response = await fetch(window.location.href, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded"
+            },
+            body: formulaire.toString()
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Erreur d'enregistrement.");
+        }
+
+        latitude = Number(ville.latitude);
+        longitude = Number(ville.longitude);
+
+        document.getElementById("city").textContent =
+            ville.name +
+            (ville.country ? ", " + ville.country : "");
+
+        document.getElementById("resultats").style.display = "none";
+
+        document.getElementById("recherche").value = "";
+
+        message.textContent = data.message;
+        message.className = "message succes";
+
+        await chargerMeteo();
+
+    } catch (error) {
+
+        message.textContent = error.message;
+        message.className = "message erreur";
+
+    }
+}
+
+// Chargement de la météo
+async function chargerMeteo() {
+
+    document.getElementById("status").textContent =
+        "Actualisation de la météo...";
+
+    try {
+
+        const url =
+            "https://api.open-meteo.com/v1/forecast" +
+            "?latitude=" + latitude +
+            "&longitude=" + longitude +
+            "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+            "&timezone=auto&forecast_days=7";
+
+        const response = await fetch(url);
+
+        if (!response.ok) {
+            throw new Error("Erreur API météo.");
+        }
+
+        const data = await response.json();
+
         const current = data.current;
 
         document.getElementById("temperature").textContent =
@@ -330,7 +726,7 @@ async function loadWeather(latitude, longitude) {
             current.relative_humidity_2m + "%";
 
         document.getElementById("wind").textContent =
-            current.wind_speed_10m + " km/h";
+            Math.round(current.wind_speed_10m) + " km/h";
 
         const info = getWeatherInfo(current.weather_code);
 
@@ -340,45 +736,68 @@ async function loadWeather(latitude, longitude) {
         document.getElementById("icon").textContent =
             info[1];
 
-        // Prévisions
+        // Prévisions sur 7 jours
+
         const daily = data.daily;
 
-        let html = "";
-
-        const days = [
-            "Dimanche", "Lundi", "Mardi",
-            "Mercredi", "Jeudi", "Vendredi", "Samedi"
+        const jours = [
+            "Dimanche",
+            "Lundi",
+            "Mardi",
+            "Mercredi",
+            "Jeudi",
+            "Vendredi",
+            "Samedi"
         ];
+
+        const forecast = document.getElementById("forecast");
+
+        forecast.innerHTML = "";
 
         for (let i = 0; i < daily.time.length; i++) {
 
             const date = new Date(daily.time[i] + "T12:00:00");
 
-            const dayName = i === 0
+            const nomJour = i === 0
                 ? "Aujourd'hui"
-                : days[date.getDay()];
+                : jours[date.getDay()];
 
-            const weather = getWeatherInfo(
+            const meteo = getWeatherInfo(
                 daily.weather_code[i]
             );
 
-            html += `
-                <div class="day">
-                    <div class="day-name">${dayName}</div>
-                    <div class="day-icon">${weather[1]}</div>
-                    <div class="day-temp">
-                        <strong>${Math.round(daily.temperature_2m_max[i])}°</strong>
-                        <br>
-                        ${Math.round(daily.temperature_2m_min[i])}°
-                    </div>
-                </div>
-            `;
+            const jour = document.createElement("div");
+
+            jour.className = "day";
+
+            const nom = document.createElement("div");
+            nom.className = "day-name";
+            nom.textContent = nomJour;
+
+            const icone = document.createElement("div");
+            icone.className = "day-icon";
+            icone.textContent = meteo[1];
+
+            const temperature = document.createElement("div");
+            temperature.className = "day-temp";
+
+            const maxi = document.createElement("strong");
+            maxi.textContent =
+                Math.round(daily.temperature_2m_max[i]) + "°";
+
+            const mini = document.createElement("div");
+            mini.textContent =
+                Math.round(daily.temperature_2m_min[i]) + "°";
+
+            temperature.appendChild(maxi);
+            temperature.appendChild(mini);
+
+            jour.appendChild(nom);
+            jour.appendChild(icone);
+            jour.appendChild(temperature);
+
+            forecast.appendChild(jour);
         }
-
-        document.getElementById("forecast").innerHTML = html;
-
-        // Recherche du nom de la ville
-        await getCityName(latitude, longitude);
 
         document.getElementById("status").textContent =
             "Dernière mise à jour : " +
@@ -387,42 +806,32 @@ async function loadWeather(latitude, longitude) {
     } catch (error) {
 
         document.getElementById("status").textContent =
-            "Impossible de récupérer les données météo. Réessayez.";
+            "Impossible de récupérer la météo.";
 
         console.error(error);
+
     }
 }
 
-async function getCityName(latitude, longitude) {
+// Événements de recherche
+document.getElementById("boutonRecherche")
+    .addEventListener("click", rechercherVille);
 
-    try {
+document.getElementById("recherche")
+    .addEventListener("keydown", event => {
 
-        const url =
-            `https://geocoding-api.open-meteo.com/v1/reverse` +
-            `?latitude=${latitude}&longitude=${longitude}&language=fr`;
+        if (event.key === "Enter") {
+            event.preventDefault();
+            rechercherVille();
+        }
 
-        const response = await fetch(url);
-        const data = await response.json();
-
-        // Le service de géocodage inversé n'étant pas
-        // nécessaire ici, on utilise une recherche de ville
-        // si elle est disponible.
-
-        document.getElementById("city").textContent =
-            data.results?.[0]?.name || "Météo locale";
-
-    } catch (error) {
-
-        document.getElementById("city").textContent =
-            "Météo locale";
-    }
-}
+    });
 
 // Chargement initial
-getLocation();
+chargerMeteo();
 
-// Actualisation automatique toutes les 15 minutes
-setInterval(getLocation, 15 * 60 * 1000);
+// Actualisation toutes les 15 minutes
+setInterval(chargerMeteo, 15 * 60 * 1000);
 
 </script>
 
