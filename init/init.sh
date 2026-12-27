@@ -262,6 +262,12 @@ fi
 # Redémarrage pour appliquer le nouveau groupe de www-data
 systemctl restart apache2
 
+# database
+sudo mysql < "$INIT_DIR/database.sql"
+sudo install -d -o root -g www-data -m 0750 /etc/meteo
+sudo install -o root -g www-data -m 0640 "$INIT_DIR/init_database.php" /etc/meteo/database.php
+sudo editor /etc/meteo/database.php
+
 echo
 echo "Initialisation terminée."
 echo "Site Apache : $APACHE_CONF"
