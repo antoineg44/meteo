@@ -143,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
 
         $sql = "
-            INSERT INTO meteo_preferences (
+            INSERT INTO preferences (
                 utilisateur_id,
                 ville,
                 pays,
@@ -206,7 +206,7 @@ $stmt = $pdo->prepare("
         pays,
         latitude,
         longitude
-    FROM meteo_preferences
+    FROM preferences
     WHERE utilisateur_id = :utilisateur_id
     LIMIT 1
 ");
