@@ -783,6 +783,11 @@ footer a {
     </a>
     <br>
     Qualité de l'air : Copernicus Atmosphere Monitoring Service (CAMS).
+
+	<a href="generer-cle.php" class="bouton">
+    🔑 Gérer mes clés API
+</a>
+
 </footer>
 
 

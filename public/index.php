@@ -202,7 +202,7 @@ if (!$autorise) {
 <body>
 
 <header>
-    <strong>Mes meteos</strong>
+    <strong>Ma méteo</strong>
 
     <?php if ($autorise): ?>
 
