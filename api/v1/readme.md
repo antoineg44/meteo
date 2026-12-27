@@ -80,6 +80,13 @@ if ($data['success'] ?? false) {
 }
 ```
 
+# Authentification
+GET /api/meteo.php HTTP/1.1
+Host: exemple.fr
+Authorization: Bearer VOTRE_CLE_API
+Accept: application/json
+
+
 # Structure des données retournées :
 ```json
 {
@@ -87,6 +94,9 @@ if ($data['success'] ?? false) {
     "api": {
         "version": "1.0",
         "service": "Meteo Partitions"
+    },
+    "utilisateur": {
+        "id": 12
     },
     "lieu": {
         "ville": "Nantes",
@@ -102,6 +112,7 @@ if ($data['success'] ?? false) {
     "qualite_air": {
         "current": {}
     },
-    "mise_a_jour": "2026-12-27T12:00:00+01:00"
+    "mise_a_jour": "2026-12-27T13:00:00+01:00"
 }
+
 ```
