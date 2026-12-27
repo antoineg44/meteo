@@ -28,8 +28,6 @@ session_start();
 require_once '/var/www/compte/config/database.php';
 require_once '/var/www/compte/config/services.php';
 
-const API_METEO_URL = "../api/meteo.php";
-
 // Vérification de la connexion
 if (!isset($_SESSION['utilisateur_id'])) {
 	http_response_code(401);
@@ -794,6 +792,7 @@ $pays = $lieu
 
 	<script>
 		const csrfToken = <?= json_encode($csrfToken) ?>;
+		const API_METEO_URL = "../api/meteo.php";
 
 		let latitude = <?= json_encode($latitude) ?>;
 		let longitude = <?= json_encode($longitude) ?>;
