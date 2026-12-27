@@ -494,6 +494,115 @@ footer a {
     color: #d4e5f5;
 }
 
+/* Qualité de l'air */
+
+.air-section {
+    margin-top: 35px;
+    text-align: left;
+}
+
+.air-card {
+    padding: 25px;
+    border-radius: 15px;
+    background: white;
+    color: #172033;
+    box-shadow: 0 5px 20px rgba(0,0,0,.05);
+}
+
+.air-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    padding: 20px;
+    border-radius: 12px;
+    background: #f1f5f9;
+}
+
+.air-label {
+    font-size: 14px;
+    color: #64748b;
+}
+
+.air-index {
+    font-size: 55px;
+    font-weight: bold;
+    margin: 8px 0;
+}
+
+.air-status {
+    display: inline-block;
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-weight: bold;
+    background: #dcfce7;
+    color: #166534;
+}
+
+.air-icon {
+    font-size: 55px;
+}
+
+.air-description {
+    margin: 18px 0;
+    color: #64748b;
+    line-height: 1.6;
+}
+
+.air-card h3 {
+    margin-top: 25px;
+}
+
+.pollutants {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+}
+
+.pollutant {
+    padding: 15px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e5e7eb;
+}
+
+.pollutant span {
+    display: block;
+    font-size: 14px;
+    color: #64748b;
+}
+
+.pollutant strong {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 22px;
+}
+
+.pollutant small {
+    color: #64748b;
+}
+
+.air-update {
+    margin-top: 20px;
+    font-size: 12px;
+    color: #64748b;
+}
+
+@media(max-width: 650px) {
+    .pollutants {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .air-index {
+        font-size: 42px;
+    }
+
+    .air-card {
+        padding: 15px;
+    }
+}
+
+
 @media(max-width: 650px) {
     .hour {
         flex-basis: 95px;
@@ -598,12 +707,84 @@ footer a {
 
     </div>
 
+	<div class="air-section">
+
+    <h2>🌍 Qualité de l'air</h2>
+
+    <div class="air-card">
+
+        <div class="air-header">
+            <div>
+                <div class="air-label">Indice européen de qualité de l'air</div>
+                <div class="air-index" id="airIndex">--</div>
+                <div class="air-status" id="airStatus">
+                    Chargement...
+                </div>
+            </div>
+
+            <div class="air-icon" id="airIcon">🌫️</div>
+        </div>
+
+        <div class="air-description" id="airDescription"></div>
+
+        <h3>Polluants atmosphériques</h3>
+
+        <div class="pollutants">
+
+            <div class="pollutant">
+                <span>PM2.5</span>
+                <strong id="pm25">--</strong>
+                <small>µg/m³</small>
+            </div>
+
+            <div class="pollutant">
+                <span>PM10</span>
+                <strong id="pm10">--</strong>
+                <small>µg/m³</small>
+            </div>
+
+            <div class="pollutant">
+                <span>NO₂</span>
+                <strong id="no2">--</strong>
+                <small>µg/m³</small>
+            </div>
+
+            <div class="pollutant">
+                <span>O₃</span>
+                <strong id="ozone">--</strong>
+                <small>µg/m³</small>
+            </div>
+
+            <div class="pollutant">
+                <span>SO₂</span>
+                <strong id="so2">--</strong>
+                <small>µg/m³</small>
+            </div>
+
+            <div class="pollutant">
+                <span>CO</span>
+                <strong id="co">--</strong>
+                <small>µg/m³</small>
+            </div>
+
+        </div>
+
+        <div class="air-update" id="airUpdate"></div>
+
+    </div>
+
+</div>
+
+
     <footer>
-        Données météorologiques fournies par
-        <a href="https://open-meteo.com/" target="_blank">
-            Open-Meteo
-        </a>
-    </footer>
+    Données météorologiques fournies par
+    <a href="https://open-meteo.com/" target="_blank">
+        Open-Meteo
+    </a>
+    <br>
+    Qualité de l'air : Copernicus Atmosphere Monitoring Service (CAMS).
+</footer>
+
 
 </div>
 
@@ -758,7 +939,11 @@ async function enregistrerLieu(ville) {
         message.textContent = data.message;
         message.className = "message succes";
 
-        await chargerMeteo();
+        await Promise.all([
+    chargerMeteo(),
+    chargerQualiteAir()
+]);
+
 
     } catch (error) {
 
@@ -1008,6 +1193,147 @@ for (let i = 0; i < hourly.time.length; i++) {
     }
 }
 
+// =====================================
+// QUALITÉ DE L'AIR
+// =====================================
+
+async function chargerQualiteAir() {
+
+    const status = document.getElementById("airStatus");
+    const index = document.getElementById("airIndex");
+    const icon = document.getElementById("airIcon");
+
+    try {
+
+        const url =
+            "https://air-quality-api.open-meteo.com/v1/air-quality" +
+            "?latitude=" + latitude +
+            "&longitude=" + longitude +
+            "&current=european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide" +
+            "&timezone=auto";
+
+        const response = await fetch(url);
+
+        if (!response.ok) {
+            throw new Error("Erreur API qualité de l'air.");
+        }
+
+        const data = await response.json();
+
+        if (!data.current) {
+            throw new Error("Données de qualité de l'air indisponibles.");
+        }
+
+        const air = data.current;
+
+        const aqi = air.european_aqi;
+
+		if (aqi === null || aqi === undefined || !Number.isFinite(Number(aqi))) {
+    throw new Error("Indice européen indisponible.");
+}
+
+
+        // Classification européenne
+        let niveau;
+        let couleur;
+        let icone;
+        let description;
+
+        if (aqi <= 20) {
+
+            niveau = "Bon";
+            couleur = "#dcfce7";
+            icone = "🟢";
+            description = "La qualité de l'air est bonne. Les conditions sont favorables aux activités en extérieur.";
+
+        } else if (aqi <= 40) {
+
+            niveau = "Correct";
+            couleur = "#d9f99d";
+            icone = "🟢";
+            description = "La qualité de l'air est globalement satisfaisante.";
+
+        } else if (aqi <= 60) {
+
+            niveau = "Modéré";
+            couleur = "#fef3c7";
+            icone = "🟡";
+            description = "La qualité de l'air est modérée. Certaines personnes sensibles peuvent ressentir une gêne.";
+
+        } else if (aqi <= 80) {
+
+            niveau = "Mauvais";
+            couleur = "#fed7aa";
+            icone = "🟠";
+            description = "La qualité de l'air est dégradée. Les personnes sensibles devraient limiter les efforts prolongés en extérieur.";
+
+        } else if (aqi <= 100) {
+
+            niveau = "Très mauvais";
+            couleur = "#fecaca";
+            icone = "🔴";
+            description = "La qualité de l'air est très mauvaise. Il est conseillé de limiter les activités physiques en extérieur.";
+
+        } else {
+
+            niveau = "Extrêmement mauvais";
+            couleur = "#e9d5ff";
+            icone = "🟣";
+            description = "La pollution atmosphérique est extrêmement élevée. Évitez les activités physiques en extérieur.";
+
+        }
+
+        // Affichage de l'indice
+        index.textContent = Math.round(aqi);
+
+        status.textContent = niveau;
+        status.style.backgroundColor = couleur;
+        status.style.color = "#172033";
+
+        icon.textContent = icone;
+
+        document.getElementById("airDescription").textContent =
+            description;
+
+        // Affichage des polluants
+        function afficherPolluant(id, valeur) {
+
+            document.getElementById(id).textContent =
+                valeur !== null && valeur !== undefined
+                    ? Number(valeur).toFixed(1)
+                    : "N/D";
+
+        }
+
+        afficherPolluant("pm25", air.pm2_5);
+        afficherPolluant("pm10", air.pm10);
+        afficherPolluant("no2", air.nitrogen_dioxide);
+        afficherPolluant("ozone", air.ozone);
+        afficherPolluant("so2", air.sulphur_dioxide);
+        afficherPolluant("co", air.carbon_monoxide);
+
+        document.getElementById("airUpdate").textContent =
+            "Données atmosphériques modélisées par Copernicus CAMS. " +
+            "Dernière actualisation : " +
+            new Date().toLocaleTimeString("fr-FR");
+
+    } catch (error) {
+
+        status.textContent = "Indisponible";
+
+        index.textContent = "--";
+
+        icon.textContent = "⚠️";
+
+        document.getElementById("airDescription").textContent =
+            "Impossible de récupérer les données de qualité de l'air.";
+
+        console.error("Erreur qualité de l'air :", error);
+
+    }
+}
+
+
 // Événements de recherche
 document.getElementById("boutonRecherche")
     .addEventListener("click", rechercherVille);
@@ -1024,9 +1350,14 @@ document.getElementById("recherche")
 
 // Chargement initial
 chargerMeteo();
+chargerQualiteAir();
 
 // Actualisation toutes les 15 minutes
-setInterval(chargerMeteo, 15 * 60 * 1000);
+setInterval(() => {
+    chargerMeteo();
+    chargerQualiteAir();
+}, 15 * 60 * 1000);
+
 
 </script>
 
