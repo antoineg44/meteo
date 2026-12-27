@@ -1,18 +1,18 @@
 # Problème de génération de certificat :
-sudo certbot certonly --manual --preferred-challenges dns -d invitation.partitions.ovh
+sudo certbot certonly --manual --preferred-challenges dns -d meteo.partitions.ovh
 
 Dans la zone DNS de ton domaine OVH, ajoute un enregistrement :
 Champ               Valeur
 Type	            TXT
-Sous-domaine	    _acme-challenge.invitation
+Sous-domaine	    _acme-challenge.meteo
 Zone text           xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 relancer ensuite le script
 
 ```sh
-sudo install -d -o root -g www-data -m 0750 /etc/invitation
-sudo install -o root -g www-data -m 0640 init/database.example.php /etc/invitation/database.php
-sudo editor /etc/invitation/database.php
+sudo install -d -o root -g www-data -m 0750 /etc/meteo
+sudo install -o root -g www-data -m 0640 init/database.example.php /etc/meteo/database.php
+sudo editor /etc/meteo/database.php
 ```
 
 
