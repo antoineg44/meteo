@@ -436,6 +436,71 @@ footer a {
     color: #2563eb;
 }
 
+/* Prévisions heure par heure */
+
+.hourly-section {
+    margin-top: 35px;
+    text-align: left;
+}
+
+.hourly-section h2 {
+    margin-bottom: 15px;
+}
+
+.hourly-container {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding: 10px 2px 18px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,.5) transparent;
+}
+
+.hour {
+    flex: 0 0 105px;
+    padding: 15px 8px;
+    border-radius: 12px;
+    background: rgba(255,255,255,.13);
+    text-align: center;
+}
+
+.hour-time {
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.hour-icon {
+    font-size: 30px;
+    margin: 12px 0;
+}
+
+.hour-temperature {
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.hour-description {
+    min-height: 32px;
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.hour-detail {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,.15);
+    font-size: 11px;
+    line-height: 1.8;
+    color: #d4e5f5;
+}
+
+@media(max-width: 650px) {
+    .hour {
+        flex-basis: 95px;
+    }
+}
+
+
 @media(max-width: 650px) {
 
     .forecast {
@@ -519,6 +584,15 @@ footer a {
         </h2>
 
         <div class="forecast" id="forecast"></div>
+
+		<div class="hourly-section">
+
+    <h2>🕒 Météo heure par heure</h2>
+
+    <div class="hourly-container" id="hourly"></div>
+
+</div>
+
 
         <div class="status" id="status"></div>
 
@@ -703,12 +777,15 @@ async function chargerMeteo() {
     try {
 
         const url =
-            "https://api.open-meteo.com/v1/forecast" +
-            "?latitude=" + latitude +
-            "&longitude=" + longitude +
-            "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
-            "&timezone=auto&forecast_days=7";
+    "https://api.open-meteo.com/v1/forecast" +
+    "?latitude=" + latitude +
+    "&longitude=" + longitude +
+    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
+    "&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m" +
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+    "&timezone=auto" +
+    "&forecast_days=7";
+
 
         const response = await fetch(url);
 
@@ -802,6 +879,120 @@ async function chargerMeteo() {
 
             forecast.appendChild(jour);
         }
+
+		// Prévisions heure par heure sur 24 heures
+
+const hourly = data.hourly;
+
+const hourlyContainer = document.getElementById("hourly");
+
+hourlyContainer.innerHTML = "";
+
+// Heure actuelle fournie par l'API
+const heureActuelle = new Date(data.current.time).getTime();
+
+let compteur = 0;
+
+for (let i = 0; i < hourly.time.length; i++) {
+
+    const heurePrevision = new Date(
+        hourly.time[i]
+    ).getTime();
+
+    // On ignore les heures déjà passées
+    if (heurePrevision < heureActuelle) {
+        continue;
+    }
+
+    // Maximum 24 prévisions horaires
+    if (compteur >= 24) {
+        break;
+    }
+
+    const date = new Date(hourly.time[i]);
+
+    const heure = date.toLocaleTimeString("fr-FR", {
+        hour: "2-digit",
+        minute: "2-digit"
+    });
+
+    const temperature = Math.round(
+        hourly.temperature_2m[i]
+    );
+
+    const ressenti = Math.round(
+        hourly.apparent_temperature[i]
+    );
+
+    const humidite =
+        hourly.relative_humidity_2m[i];
+
+    const pluie =
+        hourly.precipitation_probability[i];
+
+    const vent = Math.round(
+        hourly.wind_speed_10m[i]
+    );
+
+    const meteo = getWeatherInfo(
+        hourly.weather_code[i]
+    );
+
+    // Création de la carte
+    const carte = document.createElement("div");
+
+    carte.className = "hour";
+
+    const heureElement = document.createElement("div");
+    heureElement.className = "hour-time";
+    heureElement.textContent =
+        compteur === 0 ? "Maintenant" : heure;
+
+    const icone = document.createElement("div");
+    icone.className = "hour-icon";
+    icone.textContent = meteo[1];
+
+    const temp = document.createElement("div");
+    temp.className = "hour-temperature";
+    temp.textContent = temperature + "°";
+
+    const description = document.createElement("div");
+    description.className = "hour-description";
+    description.textContent = meteo[0];
+
+    const details = document.createElement("div");
+    details.className = "hour-detail";
+
+    details.textContent =
+        "🌡️ Ressenti : " + ressenti + "°";
+
+    const humiditeElement = document.createElement("div");
+    humiditeElement.textContent =
+        "💧 Humidité : " + humidite + "%";
+
+    const pluieElement = document.createElement("div");
+    pluieElement.textContent =
+        "🌧️ Pluie : " + pluie + "%";
+
+    const ventElement = document.createElement("div");
+    ventElement.textContent =
+        "💨 Vent : " + vent + " km/h";
+
+    details.appendChild(humiditeElement);
+    details.appendChild(pluieElement);
+    details.appendChild(ventElement);
+
+    carte.appendChild(heureElement);
+    carte.appendChild(icone);
+    carte.appendChild(temp);
+    carte.appendChild(description);
+    carte.appendChild(details);
+
+    hourlyContainer.appendChild(carte);
+
+    compteur++;
+}
+
 
         document.getElementById("status").textContent =
             "Dernière mise à jour : " +
